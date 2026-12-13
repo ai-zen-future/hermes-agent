@@ -14,6 +14,8 @@ vi.mock('@/store/portal-projects-sync', async importOriginal => ({
 }))
 vi.mock('@/store/notifications', () => ({ notify: vi.fn(), notifyError: vi.fn() }))
 
+import { setApiRequestConnection } from '@/api/client'
+import { RemoteFolderPicker } from '@/app/right-sidebar/files/remote-picker'
 import type { SessionInfo } from '@/hermes'
 import { notify } from '@/store/notifications'
 import {
@@ -23,7 +25,7 @@ import {
   type PortalCreateProjectRequest,
   recordPortalBackendProjectSupport
 } from '@/store/portal-projects'
-import { $sessions } from '@/store/session'
+import { $connection, $sessions } from '@/store/session'
 
 import { PortalCreateProjectDialog } from './portal-create-project-dialog'
 
@@ -43,6 +45,9 @@ beforeEach(() => {
 afterEach(() => {
   closePortalCreateProjectDialog()
   cleanup()
+  $connection.set(null)
+  setApiRequestConnection(null)
+  vi.unstubAllGlobals()
 })
 
 async function createAndUndo(request: Partial<PortalCreateProjectRequest> = {}): Promise<void> {
@@ -88,4 +93,71 @@ it('Undo restores the stored filing of a chat opened from a menu without an owne
     project,
     expect.objectContaining({ previousStoredProjectId: 'p_old', sessionId: 's-1' })
   )
+})
+
+it('attaches a folder from the project machine, including folders created inside the picker', async () => {
+  const projectOwner = { connectionId: 'machine-b', profile: 'work' }
+  const nativeSelectPaths = vi.fn()
+  const api = vi.fn(({ body, connectionId, path }: { body?: { path: string }; connectionId: string; path: string }) => {
+    const cwd = connectionId === projectOwner.connectionId ? '/srv/b' : '/srv/a'
+
+    if (path === '/api/fs/default-cwd') {
+      return Promise.resolve({ branch: 'main', cwd })
+    }
+
+    if (path === '/api/files/mkdir') {
+      return Promise.resolve({ path: body?.path })
+    }
+
+    const folderPath = new URL(path, 'http://fixture.invalid').searchParams.get('path')
+
+    return Promise.resolve({
+      entries: folderPath === cwd ? [{ isDirectory: true, name: 'repo', path: `${cwd}/repo` }] : []
+    })
+  })
+
+  vi.stubGlobal('hermesDesktop', { api, selectPaths: nativeSelectPaths })
+  $connection.set({ connectionId: 'machine-a', mode: 'remote', profile: 'primary' } as never)
+  setApiRequestConnection('machine-a')
+  createPortalProjectSynced.mockResolvedValue({ project })
+
+  render(
+    <>
+      <PortalCreateProjectDialog />
+      <RemoteFolderPicker />
+    </>
+  )
+  openPortalCreateProjectDialog({ agentLabel: 'work', owner: projectOwner })
+  fireEvent.click(await screen.findByRole('button', { name: 'Attach folder…' }))
+
+  await screen.findByText('repo')
+  expect(api).toHaveBeenCalledWith({ ...projectOwner, path: '/api/fs/default-cwd' })
+  expect(api).toHaveBeenCalledWith({ ...projectOwner, path: '/api/fs/list?path=%2Fsrv%2Fb' })
+
+  fireEvent.click(screen.getByRole('button', { name: 'New folder' }))
+  const folderName = screen.getByRole('textbox', { name: 'Folder name' })
+  fireEvent.change(folderName, { target: { value: 'new-project' } })
+  fireEvent.keyDown(folderName, { key: 'Enter' })
+  await waitFor(() => expect(api).toHaveBeenCalledWith({
+    ...projectOwner,
+    body: { path: '/srv/b/new-project' },
+    method: 'POST',
+    path: '/api/files/mkdir'
+  }))
+  await waitFor(() => expect(api).toHaveBeenCalledWith({
+    ...projectOwner,
+    path: '/api/fs/list?path=%2Fsrv%2Fb%2Fnew-project'
+  }))
+  fireEvent.click(screen.getByRole('button', { name: 'Select folder' }))
+
+  const name = await screen.findByRole('textbox')
+  fireEvent.change(name, { target: { value: 'New' } })
+  fireEvent.submit(name.closest('form')!)
+  await waitFor(() => expect(createPortalProjectSynced).toHaveBeenCalledWith(
+    projectOwner,
+    'New',
+    expect.objectContaining({ folder: '/srv/b/new-project' })
+  ))
+  expect(nativeSelectPaths).not.toHaveBeenCalled()
+  expect(api.mock.calls.every(([request]) => request.connectionId === projectOwner.connectionId)).toBe(true)
 })

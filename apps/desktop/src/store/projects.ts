@@ -1,6 +1,7 @@
 import { replaceEqualDeep } from '@tanstack/react-query'
 import { atom, computed } from 'nanostores'
 
+import type { OwnerScope } from '@/api/client'
 import { setSessionProjectMembershipRemote } from '@/api/sessions'
 import type { NewSessionPlacement } from '@/app/chat/new-session-drag'
 import {
@@ -1902,12 +1903,15 @@ export async function copyPath(path: null | string): Promise<void> {
 // browses the backend filesystem (seeded at its default cwd) where sessions
 // run; local mode opens the native dialog. Returns the absolute path, or null
 // if cancelled.
-export async function pickProjectFolder(): Promise<null | string> {
-  const [dir] = await selectDesktopPaths({
-    defaultPath: (await desktopDefaultCwd())?.cwd,
-    directories: true,
-    multiple: false
-  })
+export async function pickProjectFolder(owner?: OwnerScope): Promise<null | string> {
+  const [dir] = await selectDesktopPaths(
+    {
+      defaultPath: (await desktopDefaultCwd(owner))?.cwd,
+      directories: true,
+      multiple: false
+    },
+    owner
+  )
 
   return dir || null
 }

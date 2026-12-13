@@ -347,6 +347,44 @@ describe('desktop filesystem facade', () => {
     expect(selectPaths).not.toHaveBeenCalled()
   })
 
+  it('uses the remote directory picker for a background gateway with a local primary', async () => {
+    const owner = { connectionId: 'machine-b', profile: 'work' }
+    const remoteSelect = vi.fn(async () => ['/backend/project'])
+    $connection.set({ connectionId: 'local', mode: 'local', profile: 'primary' } as never)
+    setDesktopFsRemotePicker({ selectPaths: remoteSelect })
+
+    const cwd = await desktopDefaultCwd(owner)
+    await expect(selectDesktopPaths({ defaultPath: cwd?.cwd, directories: true }, owner)).resolves.toEqual([
+      '/backend/project'
+    ])
+    await readDesktopDir('/backend/project', owner)
+
+    expect(remoteSelect).toHaveBeenCalledWith({
+      defaultPath: '/backend/project',
+      directories: true,
+      multiple: false,
+      owner
+    })
+    expect(api).toHaveBeenCalledWith({ ...owner, path: '/api/fs/default-cwd' })
+    expect(api).toHaveBeenCalledWith({ ...owner, path: '/api/fs/list?path=%2Fbackend%2Fproject' })
+    expect(readDir).not.toHaveBeenCalled()
+    expect(selectPaths).not.toHaveBeenCalled()
+  })
+
+  it('keeps the native directory picker for an explicitly local project with a remote primary', async () => {
+    const owner = { connectionId: 'local', profile: 'work' }
+    const remoteSelect = vi.fn(async () => ['/backend/project'])
+    $connection.set({ connectionId: 'machine-a', mode: 'remote', profile: 'primary' } as never)
+    setDesktopFsRemotePicker({ selectPaths: remoteSelect })
+
+    await expect(desktopDefaultCwd(owner)).resolves.toBeNull()
+    await expect(selectDesktopPaths({ directories: true }, owner)).resolves.toEqual(['/local'])
+
+    expect(selectPaths).toHaveBeenCalledWith({ directories: true, profile: 'work' })
+    expect(remoteSelect).not.toHaveBeenCalled()
+    expect(api).not.toHaveBeenCalled()
+  })
+
   it('uses the local Electron picker for remote file selection', async () => {
     const remoteSelect = vi.fn(async () => ['/remote/project'])
     $connection.set({ mode: 'remote', profile: 'team-remote' } as never)

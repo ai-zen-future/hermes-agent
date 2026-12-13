@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 
+import type { OwnerScope } from '@/api/client'
 import { Button } from '@/components/ui/button'
 import { Codicon } from '@/components/ui/codicon'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
@@ -44,6 +45,7 @@ function childPath(parent: string, name: string) {
 
 interface PendingSelection {
   defaultPath: string
+  owner?: OwnerScope
   resolve: (paths: string[]) => void
   title: string
 }
@@ -69,7 +71,7 @@ export function RemoteFolderPicker() {
           setCurrentPath(defaultPath)
           setNewFolderName(null)
           setNewFolderError(null)
-          setPending({ defaultPath, resolve, title: options?.title || r.remotePickerTitle })
+          setPending({ defaultPath, owner: options?.owner, resolve, title: options?.title || r.remotePickerTitle })
         })
     })
 
@@ -85,7 +87,7 @@ export function RemoteFolderPicker() {
     setLoading(true)
     setError(null)
 
-    void readDesktopDir(currentPath)
+    void readDesktopDir(currentPath, pending.owner)
       .then(result => {
         if (!active) {
           return
@@ -167,7 +169,7 @@ export function RemoteFolderPicker() {
     setNewFolderError(null)
 
     try {
-      const created = await createRemoteDir(childPath(currentPath, name))
+      const created = await createRemoteDir(childPath(currentPath, name), pending?.owner)
       navigate(clean(created))
     } catch (err) {
       setNewFolderError(r.remotePickerCreateFolderFailed(err instanceof Error ? err.message : String(err)))

@@ -451,11 +451,14 @@ describe('pickProjectFolder', () => {
     selectDesktopPaths.mockResolvedValue(['/backend/work/repo'])
 
     await expect(pickProjectFolder()).resolves.toBe('/backend/work/repo')
-    expect(selectDesktopPaths).toHaveBeenCalledWith({
-      defaultPath: '/backend/work',
-      directories: true,
-      multiple: false
-    })
+    expect(selectDesktopPaths).toHaveBeenCalledWith(
+      {
+        defaultPath: '/backend/work',
+        directories: true,
+        multiple: false
+      },
+      undefined
+    )
   })
 
   it('returns null when the picker is cancelled (empty selection)', async () => {

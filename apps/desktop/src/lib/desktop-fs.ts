@@ -1,6 +1,6 @@
 import { LOCAL_CONNECTION_ID } from '@hermes/shared'
 
-import { getApiRequestConnection, hermesApi, sessionFileOwnerScope } from '@/api/client'
+import { getApiRequestConnection, hermesApi, type OwnerScope, sessionFileOwnerScope } from '@/api/client'
 import type {
   HermesConnection,
   HermesReadDirResult,
@@ -21,7 +21,7 @@ import { $connection } from '@/store/session'
 import { $workspaceChangeTick } from '@/store/workspace-events'
 
 export interface DesktopFsRemotePicker {
-  selectPaths: (options?: HermesSelectPathsOptions) => Promise<string[]>
+  selectPaths: (options?: HermesSelectPathsOptions & { owner?: OwnerScope }) => Promise<string[]>
 }
 
 let remotePicker: DesktopFsRemotePicker | null = null
@@ -70,6 +70,11 @@ export function shouldOfferLocalReveal(
   const tagged = String(connectionId || '').trim()
 
   return tagged ? tagged === LOCAL_CONNECTION_ID && hostHas('nativeHostFiles') : !primaryRemote
+}
+
+// An explicit machine controls the picker even if the window is on a different machine.
+function isFolderRouteRemote(owner?: OwnerScope): boolean {
+  return !shouldOfferLocalReveal(owner?.connectionId)
 }
 
 // Active profile for FS/git REST calls. Without it the Electron api bridge
@@ -183,12 +188,19 @@ export class DesktopFileMissingError extends Error {
   }
 }
 
-export async function readDesktopDir(path: string): Promise<HermesReadDirResult> {
-  if (!isDesktopFsRemoteMode()) {
+function folderRouteOwner(owner?: OwnerScope): FsRoute['owner'] {
+  return {
+    ...(owner?.connectionId ? { connectionId: owner.connectionId } : {}),
+    profile: owner?.profile || desktopFsProfile()
+  }
+}
+
+export async function readDesktopDir(path: string, owner?: OwnerScope): Promise<HermesReadDirResult> {
+  if (!isFolderRouteRemote(owner)) {
     return bridge().readDir(path)
   }
 
-  return remoteFsApi<HermesReadDirResult>(fsPath('list', path))
+  return remoteFsApi<HermesReadDirResult>(fsPath('list', path), undefined, folderRouteOwner(owner))
 }
 
 export async function readDesktopFileText(
@@ -245,8 +257,8 @@ export async function writeDesktopFileText(
 
 // Create a folder on the connected backend (POST /api/files/mkdir). Remote-only:
 // in local mode the picker is the native dialog, which creates folders itself.
-export async function createRemoteDir(path: string): Promise<string> {
-  const result = await remoteFsApi<{ path?: string }>('/api/files/mkdir', { path })
+export async function createRemoteDir(path: string, owner?: OwnerScope): Promise<string> {
+  const result = await remoteFsApi<{ path?: string }>('/api/files/mkdir', { path }, folderRouteOwner(owner))
 
   return result.path || path
 }
@@ -310,12 +322,12 @@ export async function desktopGitRoot(path: string): Promise<string | null> {
   return (await remoteFsApi<{ root: string | null }>(fsPath('git-root', path))).root
 }
 
-export async function desktopDefaultCwd(): Promise<{ branch: string; cwd: string } | null> {
-  if (!isDesktopFsRemoteMode()) {
+export async function desktopDefaultCwd(owner?: OwnerScope): Promise<{ branch: string; cwd: string } | null> {
+  if (!isFolderRouteRemote(owner)) {
     return null
   }
 
-  return remoteFsApi<{ branch: string; cwd: string }>('/api/fs/default-cwd')
+  return remoteFsApi<{ branch: string; cwd: string }>('/api/fs/default-cwd', undefined, folderRouteOwner(owner))
 }
 
 // Reveal a path in the OS file manager (Finder / Explorer / Files). Local only.
@@ -462,18 +474,12 @@ export async function desktopFileDiff(repoRoot: string, filePath: string): Promi
   return git?.fileDiff ? git.fileDiff(repoRoot, filePath) : ''
 }
 
-export async function selectDesktopPaths(options?: HermesSelectPathsOptions): Promise<string[]> {
-  const desktop = bridge()
-  const profile = desktopFsProfile()
-  const localOptions = profile ? { ...options, profile } : options
+export async function selectDesktopPaths(options?: HermesSelectPathsOptions, owner?: OwnerScope): Promise<string[]> {
+  if (!options?.directories || !isFolderRouteRemote(owner)) {
+    const profile = owner?.profile || desktopFsProfile()
 
-  if (!isDesktopFsRemoteMode()) {
-    return desktop.selectPaths(localOptions)
+    return bridge().selectPaths(profile ? { ...options, profile } : options)
   }
 
-  if (!options?.directories) {
-    return desktop.selectPaths(localOptions)
-  }
-
-  return remotePicker ? remotePicker.selectPaths({ ...options, multiple: false }) : []
+  return remotePicker ? remotePicker.selectPaths({ ...options, multiple: false, ...(owner && { owner }) }) : []
 }
