@@ -31,6 +31,7 @@ vi.mock('@/lib/voice-live-engines', () => {
 
   return {
     LIVE_ENGINES: {
+      'elevenlabs-live': engine('elevenlabs-live'),
       'gemini-live': engine('gemini-live'),
       'gpt-live': engine('gpt-live'),
       'grok-live': engine('grok-live')
@@ -105,6 +106,25 @@ describe('useVoiceLiveConversation — Auto falls back when an engine refuses', 
     expect(live.onFatalError).not.toHaveBeenCalled()
     // Every engine with a credential refused: Auto ends on chained, never on a dead call.
     expect(autoFallbackMode(STATUS, ['grok-live', 'gemini-live'])).toBe('chained')
+  })
+
+  it('keeps ElevenLabs Realtime opt-in when eligible Auto engines are exhausted', () => {
+    const status = { ...STATUS, engines: { ...STATUS.engines, 'elevenlabs-live': ready } }
+
+    expect(autoFallbackMode(status, ['grok-live', 'gemini-live'])).toBe('chained')
+  })
+
+  it('can still start ElevenLabs Realtime when the user selects it', async () => {
+    const onStartFailed = vi.fn(() => false)
+    const live = mountLive('elevenlabs-live', onStartFailed)
+
+    await act(async () => {
+      await live.hook.result.current.start()
+    })
+
+    expect(engines.started).toEqual(['elevenlabs-live'])
+    expect(onStartFailed).not.toHaveBeenCalled()
+    expect(live.onFatalError).not.toHaveBeenCalled()
   })
 
   it('still fails loudly for an engine the user chose', async () => {

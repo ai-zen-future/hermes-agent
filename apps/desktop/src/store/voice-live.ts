@@ -5,7 +5,6 @@ import type { OwnerScope, ProfileScope } from '@/api/client'
 import {
   fetchVoiceLiveStatus,
   isLiveEngineMode,
-  LIVE_ENGINE_MODES,
   LIVE_ENGINE_SIGN_IN,
   type LiveAuthMode,
   type LiveEngineMode,
@@ -101,13 +100,16 @@ export function selectedVoiceChatMode(
   return status?.mode ?? 'chained'
 }
 
-/** Where Auto goes when the engines in `refused` would not start: the next engine in Auto's order
- *  that has a credential, else chained. Mirrors `speech/voice/live_engines.py::AUTO_ORDER`. */
+// Match speech/voice/live_engines.py::AUTO_ORDER, not the full manual picker list.
+const AUTO_LIVE_ENGINE_ORDER: readonly LiveEngineMode[] = ['gpt-live', 'grok-live', 'gemini-live']
+
+/** Where Auto goes when the engines in `refused` would not start: the next eligible engine
+ *  that has a credential, else chained. ElevenLabs Realtime remains opt-in. */
 export function autoFallbackMode(
   status: null | VoiceLiveStatus,
   refused: readonly LiveEngineMode[]
 ): Exclude<VoiceChatMode, 'auto'> {
-  return LIVE_ENGINE_MODES.find(mode => !refused.includes(mode) && status?.engines[mode]?.available) ?? 'chained'
+  return AUTO_LIVE_ENGINE_ORDER.find(mode => !refused.includes(mode) && status?.engines[mode]?.available) ?? 'chained'
 }
 
 /** What the user picked (`auto` stays `auto`): the checked row in the engine menu. */
